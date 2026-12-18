@@ -8,7 +8,9 @@ import { Xtream, connectXtream, normalizeServer, parseXtreamUrl } from './xtream
 import { NetError, smartFetch } from './net.js';
 import { uid, norm, isHttpUrl } from './util.js';
 import { demoContent } from './demo.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
+import { FREE_ID, FREE_URL, cleanFreeContent } from './free.js';
+import { pageIsHttps } from './net.js';
 
 export const KINDS = ['live', 'vod', 'series'];
 const DAY = 24 * 3600 * 1000;
@@ -241,6 +243,7 @@ export function sourceLabel(src) {
   if (src.name) return src.name;
   if (src.type === 'custom') return t('source.mine');
   if (src.type === 'demo') return t('source.demo');
+  if (src.free) return t('source.free');
   return t('source.untitled');
 }
 
@@ -344,13 +347,13 @@ function parsePlaylist(text) {
   return content;
 }
 
-export async function addM3uUrl({ name, url }, { onProgress, signal, id } = {}) {
+export async function addM3uUrl({ name, url }, { onProgress, signal, id, free } = {}) {
   url = String(url || '').trim();
   if (!isHttpUrl(url)) throw new NetError('input');
 
   // A provider link (get.php?username=…) gives a richer catalogue through the Xtream API.
   const xt = parseXtreamUrl(url);
-  if (xt && !id) {
+  if (xt && !id && !free) {
     try {
       return await addXtream({ name, ...xt }, { onProgress, signal });
     } catch (e) {
@@ -359,15 +362,19 @@ export async function addM3uUrl({ name, url }, { onProgress, signal, id } = {}) 
   }
 
   const text = await downloadPlaylist(url, { onProgress, signal });
-  if (isHlsManifest(text)) {
+  if (isHlsManifest(text) && !free) {
     // The link is a single stream, not a list of channels.
     const item = await saveCustomChannel({ name: (name || '').trim() || hostLabel(url), url });
     return { single: true, item, source: getSource('custom'), counts: { live: 1, vod: 0, series: 0 } };
   }
   if (onProgress) onProgress('parsing');
-  const content = parsePlaylist(text);
+  let content = parsePlaylist(text);
+  if (free) {
+    content = cleanFreeContent(content, { lang: getLang(), https: pageIsHttps() });
+    if (!content.live.length) throw new NetError('empty');
+  }
   if (onProgress) onProgress('saving');
-  if (id && !getSource(id)) throw new NetError('aborted');
+  if (id && !getSource(id) && !free) throw new NetError('aborted');
   const existing = (id && getSource(id)) || state.sources.find((s) => s.type === 'm3u' && s.url === url);
   const src = {
     id: existing ? existing.id : uid(),
@@ -377,8 +384,18 @@ export async function addM3uUrl({ name, url }, { onProgress, signal, id } = {}) 
     addedAt: existing ? existing.addedAt : Date.now(),
     url,
   };
+  if (free) {
+    src.id = FREE_ID;
+    src.free = true;
+    src.name = (existing && existing.name) || '';
+  }
   await commit(src, content);
   return { source: getSource(src.id), counts: src.counts };
+}
+
+/** Add (or refresh) the built-in list of free, legal live channels. */
+export function addFreeChannels(opts = {}) {
+  return addM3uUrl({ url: FREE_URL }, { ...opts, id: FREE_ID, free: true });
 }
 
 export async function addM3uText({ name, text, fileName }) {
@@ -460,6 +477,7 @@ export async function refreshSource(id, { onProgress, signal } = {}) {
   if (src.type === 'xtream') {
     return addXtream({ name: src.name, server: src.server, username: src.username, password: src.password }, { onProgress, signal, id });
   }
+  if (src.type === 'm3u' && src.free) return addFreeChannels({ onProgress, signal });
   if (src.type === 'm3u') return addM3uUrl({ name: src.name, url: src.url }, { onProgress, signal, id });
   if (src.type === 'demo') return addDemo();
   return { source: src, counts: src.counts };

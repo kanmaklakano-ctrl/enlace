@@ -80,9 +80,8 @@ function welcome() {
       'div',
       { class: 'welcome-actions' },
       h('button', { class: 'btn primary lg', type: 'button', onclick: () => openAddSource() }, icon('plus'), t('src.add')),
-      hasSources
-        ? h('button', { class: 'btn soft lg', type: 'button', onclick: () => openSettings() }, icon('sliders'), t('settings.title'))
-        : h('button', { class: 'btn soft lg', type: 'button', onclick: () => bus.emit('demo') }, icon('sparkle'), t('welcome.demo')),
+      h('button', { class: 'btn soft lg', type: 'button', onclick: () => bus.emit('free') }, icon('globe'), t('welcome.free')),
+      hasSources ? h('button', { class: 'btn ghost', type: 'button', onclick: () => openSettings() }, icon('sliders'), t('settings.title')) : null,
     ),
     h(
       'ul',

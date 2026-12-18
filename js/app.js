@@ -9,7 +9,7 @@ import { loadAll, hasContent, refreshSource, staleSources, sourceLabel, flags } 
 import { initOverlays, toast, setGestureHook } from './ui.js';
 import { initPlayer, openPlayer, primePlayback } from './player.js';
 import { renderHome, refreshHome, renderBrowse, renderSearch, refreshSearch, selectCat, refreshBrowseFavs, focusSearch } from './views.js';
-import { openInstallGuide, runDemo, openSettings } from './sources-ui.js';
+import { openInstallGuide, runDemo, runFree, openSettings } from './sources-ui.js';
 import { getSource } from './state.js';
 
 const TABS = ['home', 'live', 'vod', 'series', 'search'];
@@ -141,6 +141,7 @@ async function boot() {
   bus.on('progress', () => refreshHome('recents'));
   bus.on('nav', (d) => go(d.tab, { cat: d.cat, force: true }));
   bus.on('demo', () => runDemo());
+  bus.on('free', () => runFree());
   bus.on('play', (item) => openPlayer(item, { list: [item] }));
 
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -162,7 +163,13 @@ async function boot() {
   registerServiceWorker();
   requestPersistence();
   if (isIOS && !isStandalone() && !kv.get('installSeen')) setTimeout(() => openInstallGuide(), 700);
-  const todo = Array.from(new Set([...missing, ...staleSources()]));
+  // The free channel list is offered once, automatically: removing it later is respected.
+  const offerFree = !kv.get('freeOffered') && !getSource('free');
+  if (offerFree) {
+    kv.set('freeOffered', Date.now());
+    runFree({ silent: true });
+  }
+  const todo = Array.from(new Set([...missing, ...staleSources()])).filter((id) => !(offerFree && id === 'free'));
   if (todo.length) backgroundRefresh(todo, missing);
 }
 

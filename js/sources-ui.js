@@ -5,7 +5,7 @@ import { icon, logoMark } from './icons.js';
 import { t, getLang, LANGS } from './i18n.js';
 import { state, bus, saveSettings, getSource, saveProgressNow, APP_VERSION, APP_NAME } from './state.js';
 import { kv, content as db } from './store.js';
-import { addXtream, addM3uUrl, addM3uText, addDemo, saveCustomChannel, refreshSource, removeSource, updateSource, sourceLabel, canRefresh, resetClients, clearRecents } from './catalog.js';
+import { addXtream, addM3uUrl, addM3uText, addDemo, addFreeChannels, saveCustomChannel, refreshSource, removeSource, updateSource, sourceLabel, canRefresh, resetClients, clearRecents } from './catalog.js';
 import { parseXtreamUrl, normalizeServer, Xtream } from './xtream.js';
 import { pageIsHttps } from './net.js';
 import { openSheet, confirmDialog, toast, group, toggle, field, spinner, dismissAll } from './ui.js';
@@ -254,6 +254,7 @@ export function openAddSource() {
       h(
         'div',
         { class: 'opts' },
+        getSource('free') ? null : option('globe', 'e', t('src.free'), t('src.free.desc'), () => runFree()),
         option('key', 'a', t('src.xtream'), t('src.xtream.desc'), () => openXtreamForm()),
         option('link', 'b', t('src.m3u'), t('src.m3u.desc'), () => openM3uForm()),
         option('file', 'c', t('src.file'), t('src.file.desc'), () => fileInput.click()),
@@ -264,6 +265,24 @@ export function openAddSource() {
       h('p', { class: 'legal', text: t('legal.short') }),
     ],
   });
+}
+
+/** One tap: add the free channel list, with progress and a clear outcome. */
+export async function runFree({ silent = false } = {}) {
+  if (!silent) toast(t('free.adding'), { duration: 60000 });
+  try {
+    const res = await addFreeChannels();
+    if (silent) {
+      toast(t('src.added', { what: countsText(res.counts) }), { icon: 'check', duration: 4200 });
+      return res;
+    }
+    await announce(res);
+    return res;
+  } catch (e) {
+    if (!silent || getSource('free')) return null;
+    toast(t('free.failed'), { icon: 'alert', duration: 6000 });
+    return null;
+  }
 }
 
 export async function runDemo() {
@@ -386,8 +405,8 @@ export function openSettings() {
         t('settings.sources'),
         [
           ...state.sources.map((src) => ({
-            icon: TYPE_ICON[src.type] || 'tv',
-            tint: TYPE_TINT[src.type],
+            icon: src.free ? 'globe' : TYPE_ICON[src.type] || 'tv',
+            tint: src.free ? 'e' : TYPE_TINT[src.type],
             label: sourceLabel(src),
             hint: (src.enabled === false ? t('src.disabled') + ' · ' : '') + countsText(src.counts),
             onClick: () => openSourceDetail(src.id),
@@ -531,7 +550,7 @@ function openSourceDetail(id) {
     };
     setKids(body, 
       group(null, [
-        { icon: TYPE_ICON[src.type], tint: TYPE_TINT[src.type], label: sourceLabel(src), hint: t('src.type.' + src.type) },
+        { icon: src.free ? 'globe' : TYPE_ICON[src.type], tint: src.free ? 'e' : TYPE_TINT[src.type], label: sourceLabel(src), hint: t('src.type.' + (src.free ? 'free' : src.type)) },
         host ? { label: t('src.address'), value: host } : null,
         src.username ? { label: t('f.username'), value: src.username } : null,
         { label: t('src.content'), value: countsText(src.counts) },
