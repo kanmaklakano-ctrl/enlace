@@ -2,7 +2,7 @@
 
 import { kv } from './store.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const APP_NAME = 'Flux TV';
 
 const DEFAULT_SETTINGS = {

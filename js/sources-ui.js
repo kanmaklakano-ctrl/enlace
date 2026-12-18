@@ -10,6 +10,7 @@ import { parseXtreamUrl, normalizeServer, Xtream } from './xtream.js';
 import { pageIsHttps } from './net.js';
 import { openSheet, confirmDialog, toast, group, toggle, field, spinner, dismissAll } from './ui.js';
 import { EXTERNAL_PLAYERS } from './streams.js';
+import { PACKS } from './free.js';
 
 const TYPE_ICON = { xtream: 'key', m3u: 'link', file: 'file', custom: 'tv', demo: 'sparkle' };
 const TYPE_TINT = { xtream: 'a', m3u: 'b', file: 'c', custom: 'd', demo: 'e' };
@@ -254,7 +255,7 @@ export function openAddSource() {
       h(
         'div',
         { class: 'opts' },
-        getSource('free') ? null : option('globe', 'e', t('src.free'), t('src.free.desc'), () => runFree()),
+        PACKS.every((p) => getSource(p.id)) ? null : option('globe', 'e', t('src.free'), t('src.free.desc'), () => runFree()),
         option('key', 'a', t('src.xtream'), t('src.xtream.desc'), () => openXtreamForm()),
         option('link', 'b', t('src.m3u'), t('src.m3u.desc'), () => openM3uForm()),
         option('file', 'c', t('src.file'), t('src.file.desc'), () => fileInput.click()),
@@ -268,10 +269,10 @@ export function openAddSource() {
 }
 
 /** One tap: add the free channel list, with progress and a clear outcome. */
-export async function runFree({ silent = false } = {}) {
+export async function runFree({ silent = false, only } = {}) {
   if (!silent) toast(t('free.adding'), { duration: 60000 });
   try {
-    const res = await addFreeChannels();
+    const res = await addFreeChannels({ only: only || PACKS.filter((p) => !getSource(p.id)).map((p) => p.id) });
     if (silent) {
       toast(t('src.added', { what: countsText(res.counts) }), { icon: 'check', duration: 4200 });
       return res;
@@ -279,7 +280,7 @@ export async function runFree({ silent = false } = {}) {
     await announce(res);
     return res;
   } catch (e) {
-    if (!silent || getSource('free')) return null;
+    if (silent && PACKS.some((p) => getSource(p.id))) return null;
     toast(t('free.failed'), { icon: 'alert', duration: 6000 });
     return null;
   }

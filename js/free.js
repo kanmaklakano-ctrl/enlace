@@ -8,6 +8,29 @@
 export const FREE_ID = 'free';
 export const FREE_URL = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
 
+const IPTV_ORG = 'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/';
+
+/**
+ * Bouquets of free, legal channels. Each becomes its own source, so that it can
+ * be hidden or removed in Settings. The platform bouquets (Pluto TV, Samsung TV
+ * Plus, Rakuten TV) are free ad-supported services carried by large CDNs:
+ * they start fast and rarely buffer.
+ */
+export const PACKS = [
+  { id: 'free-ma', url: IPTV_ORG + 'ma.m3u', label: 'free.pack.ma', group: 'Maroc', hosts: /(easybroadcast\.io|infomaniak\.com|cdn-redge\.media|cloudfront\.net|snrt\.ma|2m\.ma)$/i },
+  { id: 'free', url: FREE_URL, label: 'free.pack.world' },
+  { id: 'free-pluto-fr', url: IPTV_ORG + 'fr_pluto.m3u', label: 'free.pack.plutoFr', group: 'Pluto TV France' },
+  { id: 'free-rakuten-fr', url: IPTV_ORG + 'fr_rakuten.m3u', label: 'free.pack.rakutenFr', group: 'Rakuten TV France' },
+  { id: 'free-pluto-uk', url: IPTV_ORG + 'uk_pluto.m3u', label: 'free.pack.plutoUk', group: 'Pluto TV UK' },
+  { id: 'free-samsung-uk', url: IPTV_ORG + 'uk_samsung.m3u', label: 'free.pack.samsungUk', group: 'Samsung TV Plus UK' },
+  { id: 'free-pluto-us', url: IPTV_ORG + 'us_pluto.m3u', label: 'free.pack.plutoUs', group: 'Pluto TV USA' },
+  { id: 'free-samsung-us', url: IPTV_ORG + 'us_samsung.m3u', label: 'free.pack.samsungUs', group: 'Samsung TV Plus USA' },
+  { id: 'free-pluto-es', url: IPTV_ORG + 'es_pluto.m3u', label: 'free.pack.plutoEs', group: 'Pluto TV España' },
+  { id: 'free-pluto-it', url: IPTV_ORG + 'it_pluto.m3u', label: 'free.pack.plutoIt', group: 'Pluto TV Italia' },
+];
+
+export const packOf = (id) => PACKS.find((p) => p.id === id) || null;
+
 const NOT_PLAYABLE = /(youtube\.com|youtu\.be|dailymotion\.com|twitch\.tv|facebook\.com)\//i;
 // Ⓖ geo-blocked (outside its country), Ⓨ YouTube, Ⓢ standard definition.
 const MARKS = /\s*[ⒼⓎⓈⓂⓋ]\s*/g;
@@ -39,17 +62,38 @@ function rank(group, lang) {
   return 1000;
 }
 
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+};
+
 /** Keep what a web app can play, tidy the names and put the most relevant countries first. */
-export function cleanFreeContent(content, { lang = 'fr', https = true } = {}) {
+export function cleanFreeContent(content, { lang = 'fr', https = true, pack } = {}) {
   const live = [];
-  for (const it of content.live || []) {
+  const seen = new Set();
+  const all = [...(content.live || []), ...(content.vod || [])];
+  for (const it of all) {
     const url = String(it.url || '');
     if (NOT_PLAYABLE.test(url)) continue;
     if (https && /^http:\/\//i.test(url)) continue;
     if (!/^https?:\/\//i.test(url)) continue;
     if (/Ⓖ|Ⓨ/.test(it.name)) continue;
     if (/^VOD\b/i.test(it.cid || '')) continue;
-    live.push({ ...it, name: it.name.replace(MARKS, ' ').replace(/\s{2,}/g, ' ').trim() });
+    // Only the broadcasters' own servers, where a bouquet names them.
+    if (pack && pack.hosts && !pack.hosts.test(hostOf(url))) continue;
+    const name = it.name
+      .replace(MARKS, ' ')
+      .replace(/\s*\((\d{3,4}p|DVR|Geo-blocked|Not 24\/7)\)/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    // One entry per channel (lists sometimes carry backup or DVR copies).
+    const dedupe = name.toLowerCase();
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    live.push({ ...it, name, cid: pack && pack.group ? pack.group : it.cid });
   }
   const present = new Set(live.map((x) => x.cid));
   const cats = Array.from(present)

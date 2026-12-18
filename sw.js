@@ -2,7 +2,7 @@
 // Only the app's own files are handled. Streams, playlists and logos from
 // other servers are never intercepted or cached.
 
-const VERSION = 'flux-tv-1.1.0';
+const VERSION = 'flux-tv-1.2.0';
 const CORE = [
   './',
   'index.html',

@@ -9,7 +9,7 @@ import { NetError, smartFetch } from './net.js';
 import { uid, norm, isHttpUrl } from './util.js';
 import { demoContent } from './demo.js';
 import { t, getLang } from './i18n.js';
-import { FREE_ID, FREE_URL, cleanFreeContent } from './free.js';
+import { FREE_ID, PACKS, packOf, cleanFreeContent } from './free.js';
 import { pageIsHttps } from './net.js';
 
 export const KINDS = ['live', 'vod', 'series'];
@@ -32,8 +32,14 @@ export const flags = { quiet: false };
 export function rebuild() {
   const cat = { live: [], vod: [], series: [], cats: { live: [], vod: [], series: [] } };
   catIndex = new Map();
-  // The user's own channels come first.
-  const ordered = [...state.sources].sort((a, b) => (b.type === 'custom') - (a.type === 'custom'));
+  // The user's own channels first, then their subscriptions, then the free bouquets in a fixed order.
+  const rankOf = (src) => {
+    if (src.type === 'custom') return 0;
+    if (src.free) return 100 + Math.max(0, PACKS.findIndex((p) => p.id === src.id));
+    if (src.type === 'demo') return 1000;
+    return 10;
+  };
+  const ordered = [...state.sources].sort((a, b) => rankOf(a) - rankOf(b));
   for (const src of ordered) {
     if (src.enabled === false) continue;
     const c = contents.get(src.id);
@@ -243,7 +249,7 @@ export function sourceLabel(src) {
   if (src.name) return src.name;
   if (src.type === 'custom') return t('source.mine');
   if (src.type === 'demo') return t('source.demo');
-  if (src.free) return t('source.free');
+  if (src.free) return t((packOf(src.id) || PACKS[0]).label);
   return t('source.untitled');
 }
 
@@ -370,7 +376,7 @@ export async function addM3uUrl({ name, url }, { onProgress, signal, id, free } 
   if (onProgress) onProgress('parsing');
   let content = parsePlaylist(text);
   if (free) {
-    content = cleanFreeContent(content, { lang: getLang(), https: pageIsHttps() });
+    content = cleanFreeContent(content, { lang: getLang(), https: pageIsHttps(), pack: packOf(id) });
     if (!content.live.length) throw new NetError('empty');
   }
   if (onProgress) onProgress('saving');
@@ -385,7 +391,7 @@ export async function addM3uUrl({ name, url }, { onProgress, signal, id, free } 
     url,
   };
   if (free) {
-    src.id = FREE_ID;
+    src.id = id;
     src.free = true;
     src.name = (existing && existing.name) || '';
   }
@@ -393,10 +399,26 @@ export async function addM3uUrl({ name, url }, { onProgress, signal, id, free } 
   return { source: getSource(src.id), counts: src.counts };
 }
 
-/** Add (or refresh) the built-in list of free, legal live channels. */
-export function addFreeChannels(opts = {}) {
-  return addM3uUrl({ url: FREE_URL }, { ...opts, id: FREE_ID, free: true });
+/** Add (or refresh) one bouquet of free, legal live channels. */
+export function addFreePack(packId, opts = {}) {
+  const pack = packOf(packId);
+  if (!pack) return Promise.reject(new NetError('input'));
+  return addM3uUrl({ url: pack.url }, { ...opts, id: pack.id, free: true });
 }
+
+/**
+ * Add every bouquet not yet offered (removing one later is respected).
+ * Resolves with the total counts of what was added.
+ */
+export async function addFreeChannels({ only } = {}) {
+  const ids = only || PACKS.map((p) => p.id);
+  const results = await Promise.all(ids.map((id) => addFreePack(id).catch(() => null)));
+  const counts = { live: 0, vod: 0, series: 0 };
+  for (const r of results) if (r) counts.live += r.counts.live;
+  if (!counts.live) throw new NetError('empty');
+  return { counts, added: results.filter(Boolean).length };
+}
+export { FREE_ID };
 
 export async function addM3uText({ name, text, fileName }) {
   const content = parsePlaylist(text);
@@ -477,7 +499,7 @@ export async function refreshSource(id, { onProgress, signal } = {}) {
   if (src.type === 'xtream') {
     return addXtream({ name: src.name, server: src.server, username: src.username, password: src.password }, { onProgress, signal, id });
   }
-  if (src.type === 'm3u' && src.free) return addFreeChannels({ onProgress, signal });
+  if (src.type === 'm3u' && src.free) return addFreePack(src.id, { onProgress, signal });
   if (src.type === 'm3u') return addM3uUrl({ name: src.name, url: src.url }, { onProgress, signal, id });
   if (src.type === 'demo') return addDemo();
   return { source: src, counts: src.counts };

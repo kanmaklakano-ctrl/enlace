@@ -10,6 +10,7 @@ import { initOverlays, toast, setGestureHook } from './ui.js';
 import { initPlayer, openPlayer, primePlayback } from './player.js';
 import { renderHome, refreshHome, renderBrowse, renderSearch, refreshSearch, selectCat, refreshBrowseFavs, focusSearch } from './views.js';
 import { openInstallGuide, runDemo, runFree, openSettings } from './sources-ui.js';
+import { PACKS } from './free.js';
 import { getSource } from './state.js';
 
 const TABS = ['home', 'live', 'vod', 'series', 'search'];
@@ -163,13 +164,15 @@ async function boot() {
   registerServiceWorker();
   requestPersistence();
   if (isIOS && !isStandalone() && !kv.get('installSeen')) setTimeout(() => openInstallGuide(), 700);
-  // The free channel list is offered once, automatically: removing it later is respected.
-  const offerFree = !kv.get('freeOffered') && !getSource('free');
-  if (offerFree) {
-    kv.set('freeOffered', Date.now());
-    runFree({ silent: true });
+  // Each free bouquet is offered once, automatically: removing one later is respected.
+  // (Older versions recorded a single "freeOffered" flag for the first list.)
+  const offered = kv.get('freePacksOffered', kv.get('freeOffered') ? ['free'] : []);
+  const newPacks = PACKS.map((p) => p.id).filter((id) => !offered.includes(id) && !getSource(id));
+  if (newPacks.length) {
+    kv.set('freePacksOffered', Array.from(new Set([...offered, ...newPacks])));
+    runFree({ silent: true, only: newPacks });
   }
-  const todo = Array.from(new Set([...missing, ...staleSources()])).filter((id) => !(offerFree && id === 'free'));
+  const todo = Array.from(new Set([...missing, ...staleSources()])).filter((id) => !newPacks.includes(id));
   if (todo.length) backgroundRefresh(todo, missing);
 }
 
