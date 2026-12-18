@@ -1,0 +1,19 @@
+{
+  "name": "Flux TV",
+  "short_name": "Flux TV",
+  "description": "Lecteur IPTV : chaînes en direct, films et séries depuis vos playlists M3U et comptes Xtream Codes.",
+  "lang": "fr",
+  "id": "flux-tv",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07070b",
+  "theme_color": "#07070b",
+  "categories": ["entertainment", "video"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

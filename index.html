@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Flux TV</title>
+<meta name="description" content="Flux TV : lecteur IPTV pour vos chaînes en direct, films et séries, depuis vos playlists M3U et comptes Xtream Codes.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; connect-src *; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#07070b">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flux TV">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<!--SPLASH-->
+<link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/launch-640x1136.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/launch-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1242x2208.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/launch-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/launch-1260x2736.png">
+<!--/SPLASH-->
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="splash" class="splash" aria-hidden="true">
+  <svg viewBox="0 0 64 64" width="84" height="84">
+    <defs>
+      <linearGradient id="sp-g" x1="12" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFC857"/><stop offset=".5" stop-color="#FF6B4A"/><stop offset="1" stop-color="#E5318A"/></linearGradient>
+      <mask id="sp-m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M21 13.5v37a3.5 3.5 0 0 0 5.3 3L55 35a3.5 3.5 0 0 0 0-6L26.3 10.5a3.5 3.5 0 0 0-5.3 3z" fill="#fff"/><path d="M6 25.5c12-5 22 4 34-.5s16-3 20-1.5" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round"/><path d="M6 39c12-5 22 4 34-.5s16-3 20-1.5" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round"/></mask>
+    </defs>
+    <rect width="64" height="64" fill="url(#sp-g)" mask="url(#sp-m)"/>
+  </svg>
+  <p class="splash-error">Flux TV n'a pas pu démarrer. Fermez puis rouvrez l'app.</p>
+</div>
+
+<div id="app" class="app">
+  <div class="aurora" aria-hidden="true"></div>
+  <main class="views" id="views">
+    <section class="view" id="view-home"></section>
+    <section class="view" id="view-live"></section>
+    <section class="view" id="view-vod"></section>
+    <section class="view" id="view-series"></section>
+    <section class="view" id="view-search"></section>
+  </main>
+  <div class="status-shade" aria-hidden="true"></div>
+  <div class="tab-shade" aria-hidden="true"></div>
+  <nav class="tabbar" id="tabbar" hidden></nav>
+</div>
+
+<div id="player" class="player" hidden></div>
+<div id="overlays"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<noscript><p style="color:#fff;font-family:sans-serif;padding:24px">Flux TV a besoin de JavaScript pour fonctionner.</p></noscript>
+<script src="js/boot-guard.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
