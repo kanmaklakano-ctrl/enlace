@@ -165,7 +165,7 @@ export const music = {
     return memo('ug' + limit, 10 * 60000, () => aud('/tracks/trending/underground', { limit: String(limit) }).then((l) => l.filter(playable).map(trackItem)));
   },
   playlists(limit = 20) {
-    return memo('pl' + limit, 10 * 60000, () => aud('/playlists/trending', { limit: String(limit) }).then((l) => l.map(playlistItem)));
+    return memo('pl' + limit, 10 * 60000, () => aud('/playlists/trending', { limit: String(limit) }).then((l) => l.filter((p) => (p.track_count || 0) > 0).map(playlistItem)));
   },
   playlistTracks(id) {
     return memo('plt' + id, 10 * 60000, () => aud(`/playlists/${encodeURIComponent(id)}/tracks`).then((l) => l.filter(playable).map(trackItem)));
@@ -187,7 +187,12 @@ export const music = {
         aud('/users/search', { query: q, limit: '10' }).catch(() => []),
         aud('/playlists/search', { query: q, limit: '10' }).catch(() => []),
       ]);
-      return { tracks: tracks.filter(playable).map(trackItem), artists: artists.map(artistItem), playlists: playlists.map(playlistItem) };
+      // Profiles and playlists without anything to play are left out.
+      return {
+        tracks: tracks.filter(playable).map(trackItem),
+        artists: artists.filter((u) => (u.track_count || 0) > 0).map(artistItem),
+        playlists: playlists.filter((p) => (p.track_count || 0) > 0).map(playlistItem),
+      };
     });
   },
 };

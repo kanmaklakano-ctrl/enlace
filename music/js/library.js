@@ -27,7 +27,7 @@ export function saveSettings(patch) {
 /** Only what is needed to show and replay an item (no large descriptions). */
 export function snap(it) {
   const s = { type: it.type, id: it.id, title: it.title || '', artist: it.artist || '', art: it.art || '' };
-  for (const k of ['src', 'duration', 'live', 'artistId', 'podcastId', 'feed', 'count', 'date', 'country', 'link', 'homepage']) {
+  for (const k of ['src', 'duration', 'live', 'artistId', 'podcastId', 'feed', 'count', 'date', 'country', 'link', 'homepage', 'source', 'preview', 'albumId', 'album', 'explicit', 'at', 'year', 'fans', 'genre']) {
     if (it[k] != null && it[k] !== '') s[k] = it[k];
   }
   return s;
@@ -157,3 +157,25 @@ export function flushPositions() {
 export function resetAll() {
   kv.clearAll();
 }
+
+/* -------------------------------------------------------- recent searches */
+
+let searches = kv.get('searches', []);
+export const recentSearches = () => searches;
+export function pushSearch(entry) {
+  // entry: { q } for a typed query, or an item snapshot that was opened from search.
+  const key = entry.q ? 'q:' + entry.q.toLowerCase() : keyOf(entry);
+  searches = [{ ...(entry.q ? { q: entry.q } : snap(entry)), key, at: Date.now() }, ...searches.filter((x) => x.key !== key)].slice(0, 15);
+  kv.set('searches', searches);
+}
+export function removeSearch(key) {
+  searches = searches.filter((x) => x.key !== key);
+  kv.set('searches', searches);
+}
+export function clearSearches() {
+  searches = [];
+  kv.set('searches', searches);
+}
+
+/** Preferred app for full tracks (youtube | spotify | deezer | apple). */
+export const fullApp = () => settings.fullApp || '';

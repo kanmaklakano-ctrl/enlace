@@ -8,6 +8,8 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { bus, isLiked, toggleLike, pushHistory, setPosition, getPosition, flushPositions, keyOf } from './library.js';
 import { music, radio } from './api.js';
+import { deezer, freshPreview } from './deezer.js';
+import { tone } from './color.js';
 import { iconButton, registerOverlay, dismiss, overlayDepth, toast, openActions, lazyList } from './ui.js';
 import { cover } from './cards.js';
 
@@ -29,6 +31,7 @@ const P = {
   overlay: null,
   scrubbing: false,
   started: false,
+  refreshed: false, // the current preview address was renewed once already
 };
 
 let audio = null;
@@ -145,6 +148,7 @@ function buildFull() {
   els.air.hidden = true;
   els.queueBtn = iconButton('queue', t('p.queue'), openQueue, 'ghost np-tool');
   els.ctx = h('div', { class: 'np-context' });
+  els.full30 = h('button', { class: 'np-full', type: 'button', onclick: () => cur() && bus.emit('full', cur()) }, h('span', { class: 'np-full-badge', text: t('p.preview') }), h('span', { text: t('full.title') }), icon('external'));
 
   els.full = h(
     'div',
@@ -164,6 +168,7 @@ function buildFull() {
       h('div', { class: 'np-meta' }, h('div', { class: 'np-texts' }, els.title, els.artist), els.like),
       els.live,
       els.timeline,
+      els.full30,
       h('div', { class: 'np-controls' }, els.shuffle, els.prev, els.back, els.play, els.fwd, els.next, els.repeat),
       h('div', { class: 'np-tools' }, els.timer, els.speed, els.air, els.queueBtn),
     ),
@@ -232,6 +237,7 @@ function load(autoplay) {
   const it = cur();
   if (!it) return;
   P.started = false;
+  P.refreshed = false;
   clearTimeout(P.stallTimer);
   const src = safeUrl(it.src);
   if (!src) return onError();
@@ -294,7 +300,7 @@ export function next(auto) {
 async function extend() {
   const last = cur();
   try {
-    const more = await music.trending({ genre: last.genre || undefined, time: 'month', limit: 40 });
+    const more = last.source === 'deezer' && last.artistId ? await deezer.mix(last.artistId) : await music.trending({ genre: last.genre || undefined, time: 'month', limit: 40 });
     const known = new Set(P.queue.map(keyOf));
     const fresh = more.filter((x) => !known.has(keyOf(x))).slice(0, 20);
     if (!fresh.length) return setStatus('paused');
@@ -349,6 +355,22 @@ function onEnded() {
 function onError() {
   const it = cur();
   if (!it || !audio.src) return;
+  // Preview addresses expire: ask for a fresh one before giving up.
+  if (it.source === 'deezer' && !P.refreshed) {
+    P.refreshed = true;
+    freshPreview({ ...it, at: 0 }).then((fresh) => {
+      if (cur() !== it || !fresh.src || fresh.src === it.src) return giveUp(it);
+      it.src = fresh.src;
+      it.at = Date.now();
+      audio.src = safeUrl(fresh.src);
+      play();
+    });
+    return;
+  }
+  giveUp(it);
+}
+
+function giveUp(it) {
   P.errors++;
   setStatus('error');
   if (it.type === 'radio') toast(t('err.radio'), { icon: 'alert', duration: 3500 });
@@ -448,9 +470,12 @@ function draw() {
   }
   const colours = tint(it.title + it.artist);
   for (const k in colours) els.full.style.setProperty(k, colours[k]);
+  tone(els.full, it.art, colours['--h']);
+  els.full30.hidden = !it.preview;
+  els.mini.classList.toggle('is-preview', !!it.preview);
   els.title.textContent = it.title;
   els.artist.textContent = it.artist;
-  els.artist.disabled = !(it.type === 'track' && it.artistId) && it.type !== 'episode';
+  els.artist.disabled = !(it.type === 'track' && it.artistId) && !(it.type === 'episode' && it.podcastId);
   els.ctx.textContent = P.context || t('kind.' + it.type);
   const live = !!it.live;
   els.full.classList.toggle('is-live', live);
@@ -537,7 +562,7 @@ function openArtist() {
   const it = cur();
   if (!it) return;
   closeFull().then(() => {
-    if (it.type === 'track' && it.artistId) bus.emit('open', { type: 'artist', id: it.artistId, title: it.artist });
+    if (it.type === 'track' && it.artistId) bus.emit('open', { type: 'artist', source: it.source, id: it.artistId, title: it.artist });
     else if (it.type === 'episode' && it.podcastId) bus.emit('open', { type: 'podcast', id: it.podcastId, title: it.artist, art: it.art });
   });
 }
