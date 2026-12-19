@@ -2,7 +2,7 @@
 // Only the app's own files are handled. Streams, playlists and logos from
 // other servers are never intercepted or cached.
 
-const VERSION = 'flux-tv-1.2.0';
+const VERSION = 'flux-tv-1.2.1';
 const CORE = [
   './',
   'index.html',
@@ -55,6 +55,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Flux Music lives in a sub-folder with its own service worker.
+  if (url.pathname.startsWith(new URL('music/', self.registration.scope).pathname)) return;
   if (req.headers.has('range')) return;
   event.respondWith(networkFirst(req));
 });
