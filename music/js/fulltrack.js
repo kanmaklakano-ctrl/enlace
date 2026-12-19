@@ -34,11 +34,15 @@ const deezerId = (it) => String(it.id || '').replace(/^dz/, '');
 
 /* -------------------------------------------------------------- network */
 
+// Google checks where a key is used from (the "Websites" restriction of
+// the key): those requests say which site they come from, others do not.
+const isGoogle = (url) => url.startsWith('https://www.googleapis.com/');
+
 async function getJson(url, ms = 7000) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { signal: ctl.signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
+    const r = await fetch(url, { signal: ctl.signal, referrerPolicy: isGoogle(url) ? 'strict-origin-when-cross-origin' : 'no-referrer', credentials: 'omit' });
     if (!r.ok) {
       const e = new Error('http ' + r.status);
       e.status = r.status;

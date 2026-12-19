@@ -2,7 +2,7 @@
 // Only the app's own files are handled; music, radio and podcast streams are
 // never intercepted or cached.
 
-const VERSION = 'flux-music-2.1.0';
+const VERSION = 'flux-music-2.1.1';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/base.css', 'css/music.css',
   'js/app.js', 'js/boot-guard.js', 'js/api.js', 'js/cards.js', 'js/color.js', 'js/deezer.js', 'js/i18n.js', 'js/icons.js', 'js/install.js',
