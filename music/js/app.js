@@ -7,7 +7,7 @@ import { kv, requestPersistence } from './store.js';
 import { bus } from './library.js';
 import { initOverlays, openSheet } from './ui.js';
 import { initPlayer } from './player.js';
-import { renderHome, renderSearch, renderRadio, renderPodcasts, renderLibrary, focusSearch, itemMenu, openItem, openFullTrack } from './views.js';
+import { renderHome, renderSearch, renderRadio, renderPodcasts, renderLibrary, focusSearch, itemMenu, openItem, openFullTrack, openKeySheet } from './views.js';
 import { openInstallGuide } from './install.js';
 
 const TABS = [
@@ -68,6 +68,7 @@ function boot() {
   bus.on('menu', ({ item, from }) => itemMenu(item, { from }));
   bus.on('open', (item) => openItem(item));
   bus.on('full', (item) => openFullTrack(item));
+  bus.on('ytkey', () => openKeySheet());
   bus.on('sheet', ({ title, body, onOpen }) => {
     const api = openSheet({ title, body });
     if (onOpen) onOpen(api);

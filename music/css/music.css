@@ -1466,6 +1466,319 @@ body:not(.is-playing) .np-art .cover {
   color: rgba(255, 255, 255, 0.8);
 }
 
+.np-full.is-yt .np-full-badge {
+  background: #ff0033;
+  color: #fff;
+}
+
+.np-full-ic .ic {
+  width: 15px;
+  height: 15px;
+  opacity: 0.75;
+}
+
+/* Home tip: the YouTube key */
+.tip-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 4px 20px 22px;
+  padding: 12px 10px 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(255, 0, 51, 0.2), rgba(255, 61, 113, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tip-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #ff0033;
+}
+
+.tip-icon .ic {
+  width: 20px;
+  height: 20px;
+}
+
+.tip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.tip-text strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.tip-btn {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+.tip-close {
+  flex: none;
+  margin: -6px -4px 0 0;
+}
+
+[dir="rtl"] .tip-close {
+  margin: -6px 0 0 -4px;
+}
+
+/* YouTube key sheet */
+.key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 20px 30px;
+}
+
+.key-intro,
+.key-note {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.key-note {
+  font-size: 12.5px;
+}
+
+.key-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.key-step {
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.key-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.key-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.key-link {
+  align-self: flex-start;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.key-status {
+  min-height: 1.2em;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.key-status.bad {
+  color: #ff8a82;
+}
+
+/* ---------------------------------------------- full tracks (YouTube video) */
+.np-video {
+  position: relative;
+  width: calc(100% + 48px);
+  margin: 0 -24px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+
+.np-video img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.45;
+  filter: blur(14px) saturate(1.2);
+  transform: scale(1.15);
+}
+
+.np-video-wait {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.np.has-video .np-video-wait {
+  display: none;
+}
+
+.np-tap {
+  margin: 4px auto 0;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  animation: tap-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes tap-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* The official player floats over its place; it is never moved in the page. */
+.yt-host {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 90;
+  background: #000;
+  border-radius: 0;
+}
+
+.yt-host[hidden] {
+  display: none;
+}
+
+.yt-slot,
+.yt-slot iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.yt-host.is-dock {
+  --dock-top: calc(var(--sat, 0px) + 64px);
+  --dock-bottom: calc(var(--tab-space) + var(--mini-space) + 14px);
+  inset: auto calc(10px + var(--sar, 0px)) var(--dock-bottom) auto;
+  width: 200px;
+  height: 200px;
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  animation: dock-in 0.3s var(--ease);
+  transition: translate 0.25s var(--ease);
+}
+
+.yt-host.is-dock.corner-bl {
+  inset: auto auto var(--dock-bottom) calc(10px + var(--sal, 0px));
+}
+
+.yt-host.is-dock.corner-tr {
+  inset: var(--dock-top) calc(10px + var(--sar, 0px)) auto auto;
+}
+
+.yt-host.is-dock.corner-tl {
+  inset: var(--dock-top) auto auto calc(10px + var(--sal, 0px));
+}
+
+.yt-host.dragging {
+  transition: none;
+  opacity: 0.92;
+}
+
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.yt-dock-bar {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  inset-inline-end: 0;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.is-dock .yt-dock-bar {
+  display: flex;
+}
+
+.corner-top .yt-dock-bar {
+  bottom: auto;
+  top: 100%;
+  padding: 8px 0 0;
+}
+
+.corner-bl .yt-dock-bar,
+.corner-tl .yt-dock-bar {
+  inset-inline-end: auto;
+  left: 0;
+  right: auto;
+}
+
+.corner-br .yt-dock-bar,
+.corner-tr .yt-dock-bar {
+  left: auto;
+  right: 0;
+}
+
+.yt-dock-grip {
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: grab;
+  color: var(--text-2);
+}
+
+.yt-dock-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(20, 20, 26, 0.92);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.yt-dock-btn .ic {
+  width: 17px;
+  height: 17px;
+}
+
+@media (min-width: 600px) {
+  .np-video {
+    width: 100%;
+    margin: 0;
+    border-radius: 12px;
+  }
+
+  .yt-host.is-full {
+    border-radius: 12px;
+  }
+}
+
 .np-live {
   display: flex;
   align-items: center;

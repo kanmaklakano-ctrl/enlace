@@ -16,7 +16,7 @@ export const bus = {
   },
 };
 
-const DEFAULTS = { lang: 'auto', country: '', quality: 'auto', crossfade: false };
+const DEFAULTS = { lang: 'auto', country: '', quality: 'auto', crossfade: false, fullTracks: true, ytKey: '' };
 export const settings = { ...DEFAULTS, ...kv.get('settings', {}) };
 export function saveSettings(patch) {
   Object.assign(settings, patch);
@@ -27,7 +27,7 @@ export function saveSettings(patch) {
 /** Only what is needed to show and replay an item (no large descriptions). */
 export function snap(it) {
   const s = { type: it.type, id: it.id, title: it.title || '', artist: it.artist || '', art: it.art || '' };
-  for (const k of ['src', 'duration', 'live', 'artistId', 'podcastId', 'feed', 'count', 'date', 'country', 'link', 'homepage', 'source', 'preview', 'albumId', 'album', 'explicit', 'at', 'year', 'fans', 'genre']) {
+  for (const k of ['src', 'duration', 'live', 'artistId', 'podcastId', 'feed', 'count', 'date', 'country', 'link', 'homepage', 'source', 'preview', 'albumId', 'album', 'explicit', 'at', 'year', 'fans', 'genre', 'version']) {
     if (it[k] != null && it[k] !== '') s[k] = it[k];
   }
   return s;

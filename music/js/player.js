@@ -1,17 +1,22 @@
-// Audio player: queue, shuffle, repeat, autoplay of similar tracks, sleep
-// timer, speed, resume of long items, lock-screen controls (Media Session)
-// and background playback (a plain <audio> element keeps playing when the
-// screen is locked or another app is in front).
+// Player: queue, shuffle, repeat, autoplay of similar tracks, sleep timer,
+// speed, resume of long items and lock-screen controls (Media Session).
+// Two engines behind the same controls:
+//  - a plain <audio> element (radio, podcasts, independent tracks, previews),
+//    which keeps playing when the screen is locked;
+//  - the official YouTube player for catalogue songs in full, shown in place
+//    of the cover (YouTube stops when the screen is locked).
 
 import { h, setKids, fmtTime, tint, safeUrl, copyText, isIOS } from './util.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
-import { bus, isLiked, toggleLike, pushHistory, setPosition, getPosition, flushPositions, keyOf } from './library.js';
+import { bus, settings, isLiked, toggleLike, pushHistory, setPosition, getPosition, flushPositions, keyOf } from './library.js';
 import { music, radio } from './api.js';
 import { deezer, freshPreview } from './deezer.js';
 import { tone } from './color.js';
 import { iconButton, registerOverlay, dismiss, overlayDepth, toast, openActions, lazyList } from './ui.js';
 import { cover } from './cards.js';
+import { YouTubeMedia, watchUrl } from './youtube.js';
+import { findVideos, dropVideo, missReason, preferVideo, searchVideos } from './fulltrack.js';
 
 const P = {
   queue: [],
@@ -32,15 +37,26 @@ const P = {
   scrubbing: false,
   started: false,
   refreshed: false, // the current preview address was renewed once already
+  ticket: 0, // changes with every load, so late answers are ignored
+  dockClosed: false, // the listener closed the small video card
+  hiddenWhilePlaying: false,
+  lockNoted: false,
+  audioReady: false, // the <audio> element played once (iOS lets it play again)
 };
 
 let audio = null;
+let yt = null;
+let media = null; // the engine in use: audio or yt
 const els = {};
 
 const cur = () => P.queue[P.index] || null;
 const isLive = () => !!(cur() && cur().live);
 const pos = () => (P.order ? P.order.indexOf(P.index) : P.index);
 const at = (p) => (P.order ? P.order[p] : p);
+const onVideo = () => media === yt && !!yt.src;
+
+/** Catalogue songs play in full through YouTube unless the listener chose previews. */
+export const wantsVideo = (it) => !!it && it.type === 'track' && it.source === 'deezer' && settings.fullTracks !== false && !it.noVideo;
 
 /* ------------------------------------------------------------------ build */
 
@@ -50,11 +66,18 @@ export function initPlayer() {
   audio.setAttribute('playsinline', '');
   audio.setAttribute('x-webkit-airplay', 'allow');
   document.body.appendChild(audio);
+  yt = new YouTubeMedia();
+  media = audio;
 
   buildMini();
   buildFull();
+  buildDock();
 
-  const on = (n, fn) => audio.addEventListener(n, fn);
+  // Both engines report to the same handlers; only the one in use counts.
+  const on = (n, fn) => {
+    for (const m of [audio, yt]) m.addEventListener(n, (e) => m === media && fn(e));
+  };
+  audio.addEventListener('playing', () => (P.audioReady = true));
   on('playing', () => {
     P.errors = 0;
     clearTimeout(P.stallTimer);
@@ -81,9 +104,29 @@ export function initPlayer() {
   on('loadedmetadata', onMeta);
   on('ended', () => onEnded());
   on('error', onError);
-  on('webkitplaybacktargetavailabilitychanged', (e) => (els.air.hidden = e.availability !== 'available'));
+  audio.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
+    P.airplay = e.availability === 'available';
+    drawTools();
+  });
+  yt.addEventListener('blocked', () => media === yt && onBlocked());
+  yt.addEventListener('unblocked', () => (els.tap.hidden = true));
 
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && savePosition(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      savePosition(true);
+      P.hiddenWhilePlaying = onVideo() && isPlaying();
+    } else if (P.hiddenWhilePlaying) {
+      P.hiddenWhilePlaying = false;
+      // iOS stops videos when the screen locks: say so, once.
+      setTimeout(() => {
+        if (!onVideo() || !yt.paused) return;
+        setStatus('paused');
+        if (P.lockNoted) return;
+        P.lockNoted = true;
+        toast(t('yt.locked'), { icon: 'info', duration: 6000, action: { label: t('p.play'), fn: () => play() } });
+      }, 700);
+    }
+  });
   window.addEventListener('pagehide', () => savePosition(true));
   bus.on('likes', drawLike);
 }
@@ -117,11 +160,11 @@ function buildFull() {
   els.seek = h('input', { class: 'np-seek', type: 'range', min: '0', max: '1000', value: '0', step: '1', 'aria-label': t('p.seek') });
   els.seek.addEventListener('input', () => {
     P.scrubbing = true;
-    if (isFinite(audio.duration)) els.tCur.textContent = fmtTime((els.seek.value / 1000) * audio.duration);
+    if (isFinite(media.duration)) els.tCur.textContent = fmtTime((els.seek.value / 1000) * media.duration);
     paintSeek();
   });
   els.seek.addEventListener('change', () => {
-    if (isFinite(audio.duration)) audio.currentTime = (els.seek.value / 1000) * audio.duration;
+    if (isFinite(media.duration)) media.currentTime = (els.seek.value / 1000) * media.duration;
     P.scrubbing = false;
   });
   for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) els.seek.addEventListener(ev, () => setTimeout(() => (P.scrubbing = false), 300));
@@ -146,9 +189,20 @@ function buildFull() {
     } catch { /* not available */ }
   }, 'ghost np-tool');
   els.air.hidden = true;
+  els.videoBtn = iconButton('video', t('yt.options'), () => videoMenu(), 'ghost np-tool');
+  els.videoBtn.hidden = true;
   els.queueBtn = iconButton('queue', t('p.queue'), openQueue, 'ghost np-tool');
   els.ctx = h('div', { class: 'np-context' });
-  els.full30 = h('button', { class: 'np-full', type: 'button', onclick: () => cur() && bus.emit('full', cur()) }, h('span', { class: 'np-full-badge', text: t('p.preview') }), h('span', { text: t('full.title') }), icon('external'));
+  // Under the cover: "Full track · YouTube", or "30 s preview · Full track".
+  els.fullBadge = h('span', { class: 'np-full-badge' });
+  els.fullText = h('span');
+  els.fullIcon = h('span', { class: 'np-full-ic' });
+  els.full30 = h('button', { class: 'np-full', type: 'button', onclick: () => pillTap() }, els.fullBadge, els.fullText, els.fullIcon);
+  els.tap = h('p', { class: 'np-tap', hidden: true, text: t('yt.tap') });
+  // Place of the YouTube video in the full player (the video floats over it).
+  els.poster = h('img', { alt: '', referrerpolicy: 'no-referrer' });
+  els.poster.addEventListener('error', () => (els.poster.hidden = true));
+  els.video = h('div', { class: 'np-video' }, els.poster, h('span', { class: 'np-video-wait' }));
 
   els.full = h(
     'div',
@@ -165,16 +219,98 @@ function buildFull() {
         iconButton('more', t('a.more'), () => cur() && bus.emit('menu', { item: cur(), from: 'player' }), 'ghost'),
       ),
       els.art,
+      els.tap,
       h('div', { class: 'np-meta' }, h('div', { class: 'np-texts' }, els.title, els.artist), els.like),
       els.live,
       els.timeline,
       els.full30,
       h('div', { class: 'np-controls' }, els.shuffle, els.prev, els.back, els.play, els.fwd, els.next, els.repeat),
-      h('div', { class: 'np-tools' }, els.timer, els.speed, els.air, els.queueBtn),
+      h('div', { class: 'np-tools' }, els.timer, els.speed, els.air, els.videoBtn, els.queueBtn),
     ),
   );
   enableSwipeDown(els.full);
   document.body.appendChild(els.full);
+}
+
+/** Buttons next to the small video card shown while browsing; drag it to any corner. */
+function buildDock() {
+  const grip = h('span', { class: 'yt-dock-btn yt-dock-grip', role: 'img', 'aria-label': t('yt.move') }, icon('grip'));
+  const bar = h(
+    'div',
+    { class: 'yt-dock-bar' },
+    grip,
+    iconButton('expand', t('yt.expand'), () => openFull(), 'soft yt-dock-btn'),
+    iconButton('close', t('yt.closeVideo'), () => {
+      P.dockClosed = true;
+      media.pause();
+      placeVideo();
+    }, 'soft yt-dock-btn'),
+  );
+  yt.host.appendChild(bar);
+  setCorner(localStorage.getItem('fm:dock') || (document.documentElement.dir === 'rtl' ? 'bl' : 'br'));
+  enableDockDrag(grip);
+  // Video cards stay above pages but below menus opened over them.
+  const layer = document.getElementById('overlays');
+  if (layer) new MutationObserver(() => placeVideo()).observe(layer, { childList: true });
+}
+
+function setCorner(c) {
+  if (!/^(tl|tr|bl|br)$/.test(c)) c = 'br';
+  for (const k of ['tl', 'tr', 'bl', 'br']) yt.host.classList.toggle('corner-' + k, k === c);
+  yt.host.classList.toggle('corner-top', c[0] === 't');
+}
+
+/** Drag the card by its handle; on release it settles in the nearest corner. */
+function enableDockDrag(grip) {
+  let sx = 0;
+  let sy = 0;
+  let id = null;
+  grip.addEventListener('pointerdown', (e) => {
+    id = e.pointerId;
+    sx = e.clientX;
+    sy = e.clientY;
+    grip.setPointerCapture(id);
+    yt.host.classList.add('dragging');
+  });
+  grip.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    yt.host.style.translate = e.clientX - sx + 'px ' + (e.clientY - sy) + 'px';
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    const r = yt.host.getBoundingClientRect();
+    yt.host.classList.remove('dragging');
+    yt.host.style.removeProperty('translate');
+    const c = (r.top + r.height / 2 < innerHeight / 2 ? 't' : 'b') + (r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r');
+    setCorner(c);
+    localStorage.setItem('fm:dock', c);
+  };
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+}
+
+/**
+ * Where the video is: over the cover in the full player, in the small card
+ * while browsing, or nowhere (another kind of item plays).
+ */
+function placeVideo() {
+  if (!yt) return;
+  const video = onVideo();
+  els.full.classList.toggle('has-video', video);
+  if (!video) return yt.place('off');
+  if (P.overlay) {
+    yt.place('full', els.video);
+    yt.setLayer(Number(els.full.style.zIndex || 300) + 1);
+    return;
+  }
+  if (P.dockClosed) return yt.place('off');
+  yt.place('dock');
+  const layers = [...document.querySelectorAll('#overlays > .overlay')];
+  const top = layers[layers.length - 1];
+  if (!top) return yt.setLayer(90);
+  const z = Number(top.style.zIndex) || 102;
+  yt.setLayer(top.classList.contains('is-page') ? z + 1 : z - 1);
 }
 
 /* --------------------------------------------------------------- queueing */
@@ -238,10 +374,20 @@ function load(autoplay) {
   if (!it) return;
   P.started = false;
   P.refreshed = false;
+  const ticket = ++P.ticket;
   clearTimeout(P.stallTimer);
+  els.tap.hidden = true;
+  setStatus('loading');
+  if (wantsVideo(it)) {
+    primeAudio(it);
+    use(yt);
+    draw();
+    updateSession();
+    return loadVideo(it, autoplay, ticket);
+  }
+  use(audio);
   const src = safeUrl(it.src);
   if (!src) return onError();
-  setStatus('loading');
   audio.src = src;
   audio.playbackRate = it.type === 'episode' ? Number(localStorage.getItem('fm:speed') || 1) : 1;
   draw();
@@ -249,8 +395,98 @@ function load(autoplay) {
   if (autoplay) play();
 }
 
+/** Switch engines: the other one stops. */
+function use(m) {
+  if (media === m) return;
+  if (m === yt) {
+    audio.pause();
+    audio.removeAttribute('src');
+    try {
+      audio.load();
+    } catch { /* nothing loaded */ }
+  } else yt.stop();
+  media = m;
+  placeVideo();
+}
+
+/**
+ * iOS lets an <audio> element play later only if it first played inside a
+ * tap. When a song is about to be looked up on YouTube, play its preview
+ * silently for an instant, so that it can still be the fallback.
+ */
+function primeAudio(it) {
+  if (P.audioReady || !safeUrl(it.src)) return;
+  try {
+    audio.muted = true;
+    audio.src = safeUrl(it.src);
+    const p = audio.play();
+    const done = () => {
+      if (media === yt) {
+        audio.pause();
+        audio.removeAttribute('src');
+      }
+      audio.muted = false;
+    };
+    if (p && p.then) p.then(done, done);
+    else done();
+  } catch {
+    audio.muted = false;
+  }
+}
+
+async function loadVideo(it, autoplay, ticket) {
+  let list = [];
+  try {
+    list = await findVideos(it);
+  } catch {
+    list = [];
+  }
+  if (ticket !== P.ticket) return;
+  if (!list.length) return fallBack(it, missReason() === 'offline' ? 'yt.offline' : 'yt.notFound');
+  it.videos = list;
+  it.videoAt = 0;
+  P.dockClosed = false;
+  const saved = getPosition(it);
+  yt.load(list[0].id, { autoplay, start: saved && saved.pos > 30 && saved.dur > 1200 ? saved.pos : 0 });
+  placeVideo();
+  drawPill();
+  prefetchNext();
+}
+
+/** No video: play the 30-second preview instead, and say why. */
+function fallBack(it, why) {
+  if (cur() !== it) return;
+  it.noVideo = true;
+  use(audio);
+  draw();
+  const src = safeUrl(it.src);
+  if (!src) return giveUp(it);
+  audio.src = src;
+  play();
+  const action = why === 'yt.offline' && !settings.ytKey ? { label: t('yt.addKey'), fn: () => bus.emit('ytkey') } : why === 'yt.notFound' ? { label: t('yt.choose'), fn: () => chooseVideo(it) } : null;
+  toast(t(why), { icon: 'alert', duration: 4200, action });
+}
+
+/** Look the next song up in advance, so that it starts at once. */
+function prefetchNext() {
+  const p = pos();
+  const nx = p < P.queue.length - 1 ? P.queue[at(p + 1)] : null;
+  if (nx && wantsVideo(nx)) setTimeout(() => findVideos(nx).catch(() => {}), 5000);
+}
+
+function onBlocked() {
+  // iOS: the first video must be started by a tap on the video itself.
+  setStatus('paused');
+  els.tap.hidden = false;
+  if (!P.overlay) toast(t('yt.tap'), { icon: 'video', duration: 4500, action: { label: t('yt.expand'), fn: () => openFull() } });
+}
+
 function play() {
-  const p = audio.play();
+  if (media === yt) {
+    P.dockClosed = false;
+    placeVideo();
+  }
+  const p = media.play();
   if (p && p.catch) {
     p.catch((e) => {
       if (e && e.name === 'NotAllowedError') setStatus('paused');
@@ -260,11 +496,23 @@ function play() {
 
 export function toggle() {
   if (!cur()) return;
-  if (audio.paused) {
+  if (media === yt && !yt.src) return; // still looking the song up
+  if (media.paused) {
     // A live radio paused for a while is stale: reconnect to the live edge.
     if (isLive() && P.pausedAt && Date.now() - P.pausedAt > 15000) return reconnect();
     play();
-  } else audio.pause();
+  } else media.pause();
+}
+
+/** Play this song in full here (it was a preview, or another video is wanted). */
+export function playFull(it) {
+  it.noVideo = false;
+  if (isCurrent(it)) {
+    const c = cur();
+    c.noVideo = false;
+    return load(true);
+  }
+  playItem(it);
 }
 
 function reconnect() {
@@ -279,7 +527,7 @@ function reconnect() {
 export function next(auto) {
   if (!cur()) return;
   if (auto && P.repeat === 'one') {
-    audio.currentTime = 0;
+    media.currentTime = 0;
     return play();
   }
   savePosition(true);
@@ -317,8 +565,8 @@ async function extend() {
 
 export function prev() {
   if (!cur()) return;
-  if (!isLive() && audio.currentTime > 4) {
-    audio.currentTime = 0;
+  if (!isLive() && media.currentTime > 4) {
+    media.currentTime = 0;
     return;
   }
   const p = pos();
@@ -326,12 +574,12 @@ export function prev() {
     savePosition(true);
     P.index = at(p - 1);
     load(true);
-  } else audio.currentTime = 0;
+  } else media.currentTime = 0;
 }
 
 function seekBy(d) {
-  if (!isFinite(audio.duration)) return;
-  audio.currentTime = Math.max(0, Math.min(audio.duration - 1, audio.currentTime + d));
+  if (!isFinite(media.duration)) return;
+  media.currentTime = Math.max(0, Math.min(media.duration - 1, media.currentTime + d));
 }
 
 function jump(queueIndex) {
@@ -352,9 +600,11 @@ function onEnded() {
   next(true);
 }
 
-function onError() {
+function onError(e) {
   const it = cur();
-  if (!it || !audio.src) return;
+  if (!it) return;
+  if (media === yt) return onVideoError(it, (e && e.detail) || {});
+  if (!audio.src) return;
   // Preview addresses expire: ask for a fresh one before giving up.
   if (it.source === 'deezer' && !P.refreshed) {
     P.refreshed = true;
@@ -370,6 +620,20 @@ function onError() {
   giveUp(it);
 }
 
+/** A video refused to play here: try the next one found, then the preview. */
+function onVideoError(it, { code }) {
+  const list = it.videos || [];
+  const i = it.videoAt || 0;
+  const broken = code !== 'api' && code !== 153;
+  if (broken && list[i]) dropVideo(it, list[i].id);
+  if (broken && i + 1 < list.length) {
+    it.videoAt = i + 1;
+    yt.load(list[i + 1].id, { autoplay: true });
+    return;
+  }
+  fallBack(it, broken ? 'yt.notFound' : 'yt.unavailable');
+}
+
 function giveUp(it) {
   P.errors++;
   setStatus('error');
@@ -383,13 +647,16 @@ function onMeta() {
   const it = cur();
   drawTime();
   if (!it || it.live) return;
+  const d = media.duration;
+  // Episodes and long mixes start again where the listener stopped.
+  if (it.type !== 'episode' && !(d > 1200)) return;
   const saved = getPosition(it);
-  if (saved && saved.pos > 30 && isFinite(audio.duration) && saved.pos < audio.duration - 20) {
-    audio.currentTime = saved.pos;
+  if (saved && saved.pos > 30 && isFinite(d) && saved.pos < d - 20) {
+    if (media === audio) media.currentTime = saved.pos;
     toast(t('toast.resumed', { time: fmtTime(saved.pos) }), {
       icon: 'history',
       duration: 4500,
-      action: { label: t('a.fromStart'), fn: () => (audio.currentTime = 0) },
+      action: { label: t('a.fromStart'), fn: () => (media.currentTime = 0) },
     });
   }
 }
@@ -401,31 +668,33 @@ function onTime() {
   }
   drawTime();
   if (Date.now() - P.lastSave > 5000) savePosition(false);
-  if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && isFinite(audio.duration) && !isLive()) {
+  const d = media.duration;
+  if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && isFinite(d) && !isLive()) {
     try {
-      navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate });
+      navigator.mediaSession.setPositionState({ duration: d, position: Math.min(media.currentTime, d), playbackRate: media.playbackRate || 1 });
     } catch { /* ignore */ }
   }
 }
 
 function savePosition(flush) {
   const it = cur();
-  if (!it || it.live || !isFinite(audio.duration)) return;
+  if (!it || it.live || !isFinite(media.duration)) return;
   P.lastSave = Date.now();
-  setPosition(it, audio.currentTime, audio.duration);
+  setPosition(it, media.currentTime, media.duration);
   if (flush) flushPositions();
 }
 
 function fadeOut() {
-  const start = audio.volume;
+  const m = media;
+  const start = m.volume;
   let step = 0;
   const id = setInterval(() => {
     step++;
-    audio.volume = Math.max(0, start * (1 - step / 20));
+    m.volume = Math.max(0, start * (1 - step / 20));
     if (step >= 20) {
       clearInterval(id);
-      audio.pause();
-      audio.volume = start;
+      m.pause();
+      m.volume = start;
       drawSleep();
       toast(t('toast.slept'), { icon: 'timer' });
     }
@@ -461,7 +730,12 @@ function draw() {
   setKids(els.miniArt, cover(it, 'xs'));
   els.miniTitle.textContent = it.title;
   els.miniSub.textContent = it.artist;
-  setKids(els.art, cover(it, 'xl'));
+  if (wantsVideo(it)) {
+    const art = safeUrl(it.art);
+    els.poster.hidden = !art;
+    if (art && els.poster.getAttribute('src') !== art) els.poster.src = art;
+    if (els.art.firstChild !== els.video) setKids(els.art, els.video);
+  } else setKids(els.art, cover(it, 'xl'));
   els.bg.replaceChildren();
   if (safeUrl(it.art)) {
     const img = h('img', { alt: '', src: safeUrl(it.art), referrerpolicy: 'no-referrer' });
@@ -471,8 +745,7 @@ function draw() {
   const colours = tint(it.title + it.artist);
   for (const k in colours) els.full.style.setProperty(k, colours[k]);
   tone(els.full, it.art, colours['--h']);
-  els.full30.hidden = !it.preview;
-  els.mini.classList.toggle('is-preview', !!it.preview);
+  drawPill();
   els.title.textContent = it.title;
   els.artist.textContent = it.artist;
   els.artist.disabled = !(it.type === 'track' && it.artistId) && !(it.type === 'episode' && it.podcastId);
@@ -487,7 +760,7 @@ function draw() {
   els.back.hidden = it.type !== 'episode';
   els.fwd.hidden = it.type !== 'episode';
   els.speed.hidden = it.type !== 'episode';
-  els.speed.textContent = (audio.playbackRate || 1) + '×';
+  els.speed.textContent = (media.playbackRate || 1) + '×';
   els.prev.hidden = it.type === 'episode' && P.queue.length < 2;
   els.next.hidden = it.type === 'episode' && P.queue.length < 2;
   drawLike();
@@ -495,6 +768,93 @@ function draw() {
   drawSleep();
   drawTime();
   drawUpNext();
+  placeVideo();
+}
+
+/** The line under the cover says how the song plays: in full, or as a preview. */
+function drawPill() {
+  const it = cur();
+  if (!it) return;
+  const catalogue = it.type === 'track' && it.source === 'deezer';
+  const full = catalogue && media === yt;
+  const preview = catalogue && media === audio && !!it.preview;
+  els.full30.hidden = !full && !preview;
+  els.full30.classList.toggle('is-yt', full);
+  els.fullBadge.textContent = full ? t('yt.badge') : t('p.preview');
+  els.fullText.textContent = full ? (onVideo() ? 'YouTube' : t('yt.searching')) : t('full.title');
+  setKids(els.fullIcon, icon(full ? 'more' : 'chevronRight', 'flip-rtl'));
+  els.mini.classList.toggle('is-preview', preview);
+  drawTools();
+}
+
+function drawTools() {
+  if (!els.air) return;
+  els.air.hidden = !P.airplay || media === yt;
+  els.videoBtn.hidden = !onVideo();
+}
+
+function pillTap() {
+  const it = cur();
+  if (!it) return;
+  if (media === yt) return videoMenu();
+  bus.emit('full', it);
+}
+
+/** What can be done with the video of the current song. */
+function videoMenu() {
+  const it = cur();
+  if (!it || media !== yt) return;
+  const v = (it.videos || [])[it.videoAt || 0];
+  openActions({
+    title: it.title,
+    subtitle: t('yt.about'),
+    actions: [
+      { label: t('yt.choose'), icon: 'search', onSelect: () => chooseVideo(it) },
+      v ? { label: t('yt.open'), icon: 'external', now: true, onSelect: () => (media.pause(), window.open(watchUrl(v.id), '_blank', 'noopener')) } : null,
+      it.src ? { label: t('yt.usePreview'), icon: 'headphones', hint: t('yt.usePreviewHint'), onSelect: () => ((it.noVideo = true), load(true)) } : null,
+    ],
+  });
+}
+
+/** "Not the right video?": the listener picks among YouTube's results. */
+async function chooseVideo(it) {
+  const wait = toast(t('yt.searching'), { icon: 'search', duration: 8000 });
+  let found = [];
+  try {
+    found = await searchVideos(it);
+  } catch {
+    found = [];
+  }
+  wait.close();
+  if (!found.length) {
+    toast(t(settings.ytKey ? 'yt.none' : 'yt.noneKey'), { icon: 'alert', duration: 5000, action: settings.ytKey ? null : { label: t('yt.addKey'), fn: () => bus.emit('ytkey') } });
+    return;
+  }
+  const playing = (it.videos || [])[it.videoAt || 0];
+  openActions({
+    title: t('yt.chooseTitle'),
+    subtitle: it.artist + ' — ' + it.title,
+    actions: found.map((c) => ({
+      label: c.title,
+      hint: [c.channel, c.seconds ? fmtTime(c.seconds) : ''].filter(Boolean).join(' · '),
+      icon: 'video',
+      checked: !!playing && playing.id === c.id && media === yt,
+      onSelect: () => {
+        preferVideo(it, c);
+        if (isCurrent(it)) {
+          const now = cur();
+          now.noVideo = false;
+          now.videos = [c, ...(now.videos || []).filter((x) => x.id !== c.id)];
+          now.videoAt = 0;
+          if (media === yt) {
+            P.started = false;
+            yt.load(c.id, { autoplay: true });
+            drawPill();
+          } else load(true);
+        }
+      },
+    })),
+  });
 }
 
 function drawLike() {
@@ -518,8 +878,8 @@ function drawSleep() {
 }
 
 function drawTime() {
-  const d = audio.duration;
-  const c = audio.currentTime || 0;
+  const d = media.duration;
+  const c = media.currentTime || 0;
   const frac = isFinite(d) && d > 0 ? c / d : 0;
   els.miniBar.style.width = isLive() ? '100%' : (frac * 100).toFixed(2) + '%';
   els.mini.classList.toggle('live', isLive());
@@ -549,9 +909,14 @@ export function openFull() {
     _close() {
       P.overlay = null;
       els.full.classList.remove('open');
-      setTimeout(() => !P.overlay && (els.full.hidden = true), 380);
+      setTimeout(() => {
+        if (P.overlay) return;
+        els.full.hidden = true;
+        placeVideo();
+      }, 380);
     },
   });
+  placeVideo();
 }
 
 export function closeFull() {
@@ -646,9 +1011,9 @@ function openSpeed() {
     title: t('p.speed'),
     actions: speeds.map((s) => ({
       label: s + '×',
-      checked: audio.playbackRate === s,
+      checked: media.playbackRate === s,
       onSelect: () => {
-        audio.playbackRate = s;
+        media.playbackRate = s;
         localStorage.setItem('fm:speed', String(s));
         els.speed.textContent = s + '×';
       },
@@ -714,13 +1079,13 @@ function updateSession() {
     } catch { /* unsupported action */ }
   };
   set('play', () => play());
-  set('pause', () => audio.pause());
+  set('pause', () => media.pause());
   set('previoustrack', () => prev());
   set('nexttrack', () => next());
   const seekable = !it.live;
   set('seekbackward', seekable ? (d) => seekBy(-((d && d.seekOffset) || 15)) : null);
   set('seekforward', seekable ? (d) => seekBy((d && d.seekOffset) || 30) : null);
-  set('seekto', seekable ? (d) => d && isFinite(d.seekTime) && (audio.currentTime = d.seekTime) : null);
+  set('seekto', seekable ? (d) => d && isFinite(d.seekTime) && (media.currentTime = d.seekTime) : null);
 }
 
 export async function shareItem(it) {

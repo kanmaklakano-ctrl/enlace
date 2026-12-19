@@ -11,9 +11,10 @@ import {
   removeFromPlaylist, renamePlaylist, deletePlaylist, toggleLike, isLiked, keyOf, clearHistory, resetAll,
   recentSearches, pushSearch, removeSearch, clearSearches,
 } from './library.js';
-import { playList, playNext, addToQueue, isCurrent, shareItem, current } from './player.js';
+import { playList, playNext, addToQueue, isCurrent, shareItem, current, playFull, wantsVideo } from './player.js';
+import { checkKey } from './fulltrack.js';
 import { cover, mosaic, card, feature, row, tile, section, shelf, likeButton } from './cards.js';
-import { openSheet, openActions, confirmDialog, toast, chip, emptyState, spinner, lazyList, group, field, iconButton } from './ui.js';
+import { openSheet, openActions, confirmDialog, toast, chip, emptyState, spinner, lazyList, group, field, iconButton, toggle as switchControl } from './ui.js';
 import { openInstallGuide } from './install.js';
 import { tone } from './color.js';
 
@@ -105,21 +106,25 @@ export function openItem(it, list, context) {
 
 const menu = () => (it) => itemMenu(it);
 
-/** Sheet offering the full track in another app (previews are 30 seconds). */
+/** Sheet for a song heard as a 30-second preview: play it in full here, or elsewhere. */
 export function openFullTrack(it) {
+  const here = it.type === 'track' && it.source === 'deezer';
   openActions({
     title: t('full.title'),
-    subtitle: t('full.text'),
-    actions: fullLinks(it).map((l) => ({
-      label: l.name,
-      icon: 'external',
-      checked: settings.fullApp === l.id,
-      now: true,
-      onSelect: () => {
-        saveSettings({ fullApp: l.id });
-        window.open(l.url, '_blank', 'noopener');
-      },
-    })),
+    subtitle: t(here ? 'full.textHere' : 'full.text'),
+    actions: [
+      here ? { label: t('full.here'), icon: 'video', hint: t('full.hereHint'), onSelect: () => (settings.fullTracks === false && saveSettings({ fullTracks: true }), playFull(it)) } : null,
+      ...fullLinks(it).map((l) => ({
+        label: l.name,
+        icon: 'external',
+        checked: settings.fullApp === l.id,
+        now: true,
+        onSelect: () => {
+          saveSettings({ fullApp: l.id });
+          window.open(l.url, '_blank', 'noopener');
+        },
+      })),
+    ],
   });
 }
 
@@ -130,7 +135,8 @@ export function itemMenu(it, { from, playlistId, index } = {}) {
     title: it.title,
     subtitle: it.artist,
     actions: [
-      it.preview ? { label: t('full.title'), icon: 'headphones', onSelect: () => openFullTrack(it) } : null,
+      it.preview && !(wantsVideo(it) && from !== 'player') ? { label: t('full.title'), icon: 'headphones', onSelect: () => openFullTrack(it) } : null,
+      it.preview && wantsVideo(it) && from !== 'player' ? { label: t('full.other'), icon: 'external', onSelect: () => openFullTrack(it) } : null,
       playable && from !== 'player' ? { label: t('m.playNext'), icon: 'queue', onSelect: () => playNext(it) } : null,
       playable && from !== 'player' ? { label: t('m.addQueue'), icon: 'addList', onSelect: () => addToQueue(it) } : null,
       it.type === 'track' || it.type === 'episode' ? { label: t('m.addPlaylist'), icon: 'plus', onSelect: () => pickPlaylist(it) } : null,
@@ -241,6 +247,30 @@ function quickGrid() {
   );
 }
 
+/** Once, on Home: the YouTube key gives every song in full, not only the charts. */
+function keyTip() {
+  if (settings.ytKey || settings.keyTipHidden || settings.fullTracks === false) return null;
+  const card = h(
+    'div',
+    { class: 'tip-card' },
+    h('span', { class: 'tip-icon' }, icon('video')),
+    h(
+      'div',
+      { class: 'tip-text' },
+      h('strong', { text: t('home.keyTitle') }),
+      h('span', { text: t('home.keyText') }),
+      h('button', { class: 'btn primary sm tip-btn', type: 'button', onclick: () => openKeySheet() }, icon('key'), t('home.keyAdd')),
+    ),
+    iconButton('close', t('a.close'), () => (saveSettings({ keyTipHidden: true }), card.remove()), 'ghost sm tip-close'),
+  );
+  const off = bus.on('settings', (patch) => {
+    if (!patch || !patch.ytKey) return;
+    card.remove();
+    off();
+  });
+  return card;
+}
+
 function musicHome(full) {
   const cc = chartCountry();
   const chart = () => deezer.chart(cc, 100);
@@ -256,6 +286,7 @@ function musicHome(full) {
   ];
   const parts = [
     quickGrid(),
+    keyTip(),
     lazySection(
       t('home.featured'),
       () => Promise.all(featured.map(([id, title, label]) => deezer.playlist(id).then((p) => ({ ...p.info, title: title || p.info.title, label })).catch(() => null))).then((l) => l.filter(Boolean)),
@@ -1067,6 +1098,10 @@ export function openSettings() {
     group(t('settings.general'), [
       { icon: 'globe', label: t('settings.lang'), control: select(settings.lang, [['auto', t('settings.auto')], ['fr', 'Français'], ['en', 'English'], ['ar', 'العربية']], (v) => (saveSettings({ lang: v }), location.reload()), t('settings.lang')) },
       { icon: 'trend', label: t('settings.country'), control: select(settings.country, [['', t('settings.auto') + ' (' + countryName(homeCountry()) + ')'], ...COUNTRIES.map((c) => [c, countryName(c)])], (v) => (saveSettings({ country: v }), bus.emit('refresh')), t('settings.country')) },
+    ]),
+    group(t('settings.listening'), [
+      { icon: 'video', label: t('settings.fullTracks'), hint: t('settings.fullTracksHint'), control: switchControl(settings.fullTracks !== false, (v) => saveSettings({ fullTracks: v }), t('settings.fullTracks')) },
+      { icon: 'key', label: t('settings.ytKey'), value: settings.ytKey ? t('settings.ytKeySet') : t('settings.ytKeyNone'), onClick: () => openKeySheet() },
       { icon: 'headphones', label: t('settings.fullApp'), control: select(settings.fullApp || '', [['', t('settings.ask')], ...apps.map((a) => [a.id, a.name])], (v) => saveSettings({ fullApp: v }), t('settings.fullApp')) },
     ], t('settings.previewNote')),
     group(t('settings.about'), [
@@ -1086,4 +1121,60 @@ export function openSettings() {
     ], t('settings.sources')),
   );
   openSheet({ title: t('settings.title'), page: true, body });
+}
+
+/* ============================================================ YOUTUBE KEY */
+
+const KEY_HELP = 'https://console.cloud.google.com/apis/library/youtube.googleapis.com';
+const KEY_PAGE = 'https://console.cloud.google.com/apis/credentials';
+
+/**
+ * The listener's own YouTube key (free): the most reliable way to find the
+ * video of every song. Step-by-step help, then a check before saving.
+ */
+export function openKeySheet() {
+  const { wrap, input } = field({ label: t('key.label'), id: 'yt-key', value: settings.ytKey || '', placeholder: 'AIza…', ltr: true });
+  const status = h('p', { class: 'key-status', role: 'status' });
+  const step = (n, text, link) =>
+    h('li', { class: 'key-step' }, h('span', { class: 'key-n', text: String(n) }), h('span', { class: 'key-text' }, h('span', { text }), link ? h('a', { class: 'key-link', href: link.url, target: '_blank', rel: 'noopener', text: link.label }) : null));
+  const save = h('button', { class: 'btn primary lg block', type: 'submit', text: t('key.save') });
+  const remove = settings.ytKey ? h('button', { class: 'btn ghost block', type: 'button', text: t('key.remove') }) : null;
+  const form = h(
+    'form',
+    { class: 'key-form', novalidate: true },
+    h('p', { class: 'key-intro', text: t('key.intro') }),
+    h('ol', { class: 'key-steps' }, step(1, t('key.step1'), { url: KEY_HELP, label: t('key.open1') }), step(2, t('key.step2'), { url: KEY_PAGE, label: t('key.open2') }), step(3, t('key.step3'))),
+    wrap,
+    status,
+    save,
+    remove,
+    h('p', { class: 'key-note', text: t('key.note') }),
+  );
+  let sheet = null;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const key = input.value.trim().replace(/\s+/g, '');
+    if (!key) return void (status.textContent = t('key.empty'));
+    save.disabled = true;
+    status.className = 'key-status';
+    status.textContent = t('key.checking');
+    const r = await checkKey(key);
+    save.disabled = false;
+    if (!r.ok) {
+      status.className = 'key-status bad';
+      status.textContent = t(r.reason === 'quota' ? 'key.quota' : r.reason === 'invalid' ? 'key.invalid' : 'key.network');
+      return;
+    }
+    saveSettings({ ytKey: key });
+    toast(t('key.ok'), { icon: 'check' });
+    if (sheet) sheet.close();
+  });
+  if (remove) {
+    remove.addEventListener('click', () => {
+      saveSettings({ ytKey: '' });
+      toast(t('key.removed'), { icon: 'check' });
+      if (sheet) sheet.close();
+    });
+  }
+  sheet = openSheet({ title: t('key.title'), body: form, page: true });
 }

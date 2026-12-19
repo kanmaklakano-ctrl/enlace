@@ -286,10 +286,13 @@ export function toast(message, { icon: ic, action, duration = 3200 } = {}) {
   );
   host.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  toastTimer = setTimeout(() => {
+  const close = () => {
+    clearTimeout(toastTimer);
     el.classList.remove('show');
     setTimeout(() => el.remove(), 300);
-  }, duration);
+  };
+  toastTimer = setTimeout(close, duration);
+  return { close: () => el.isConnected && close() };
 }
 
 /* -------------------------------------------------------------- lazy lists */
